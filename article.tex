@@ -1,0 +1,481 @@
+\documentclass[a4paper,english]{style-LaTeX}
+\usepackage{float}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\title{From Forward Propagation to Backpropagation: an Analysis of Learning Mechanisms in Multilayer Neural Networks}
+\titlerunning{Forward propagation and backpropagation in MLPs}
+
+\author[1]{Sasha Sutton}
+\affil[1]{Aix-Marseille Université, France, \texttt{sasha.sutton@etu.univ-amu.fr}}
+
+\Copyright{Sasha Sutton}
+\keywords{multilayer neural network; forward propagation; backpropagation; gradient descent; machine learning}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This paper presents the mathematical and technical foundations of artificial neural networks. Starting from the simple neuron model introduced by Rosenblatt, we describe the perceptron and its limitations with non-linearly separable problems. We then introduce multilayer neural networks, whose universal approximation capacity is established theoretically. The gradient backpropagation algorithm, the central mechanism of learning, is presented in detail. Finally, the main practical problems encountered when training neural networks are discussed, in particular overfitting and regularisation methods, along with the associated solutions.
+\end{abstract}
+
+
+\section{Introduction}
+
+Artificial neural networks have become a central tool in machine learning. Their applications, catalogued notably by Goodfellow et al.\ \cite{Goodfellow16}, cover a wide range of fields such as medical image diagnosis, autonomous driving, and machine translation. On some visual classification tasks, He et al.\ \cite{He15} show that their results even surpass those of human experts. This effectiveness raises a question about the mathematical mechanisms that allow these systems to learn. These networks also have weaknesses that their good results do not always reveal. Moosavi-Dezfooli et al.\ \cite{MoosaviDezfooli17} show that there exist small perturbations, imperceptible to the human eye, that are enough to fool these networks on almost all natural images. To understand and fix such weaknesses, we first need to analyse precisely how these networks learn. That is the aim of this paper.
+
+Historically, the first formalisations date back to the 1940s, with the formal neuron model proposed by McCulloch and Pitts \cite{McCullochPitts43}, and then the perceptron introduced by Rosenblatt in 1958 \cite{Rosenblatt58}. This model, although promising, quickly showed its limits. It cannot solve non-linearly separable problems, as illustrated by the XOR example. This limitation led to the development of multilayer neural networks, whose approximation capacity is theoretically unlimited, as established by the universal approximation theorem.
+
+This paper presents these foundations in detail. We first introduce the formal neuron, activation functions, the perceptron, and its limitations through the XOR problem. We then describe the architecture of multilayer networks and forward propagation, before detailing the backpropagation algorithm and the associated optimisation methods. We then address the practical problems encountered during training, and finally draw conclusions and outline future directions.
+
+\section{The perceptron: from formal neuron to its limits}
+
+A \emph{formal neuron} is the basic unit of a neural network. It takes as input a vector $\mathbf{x} = (x_1, x_2, \ldots, x_n) \in \mathbb{R}^n$, assigns a weight $w_i \in \mathbb{R}$ to each input $x_i$, and produces a scalar output. The computation proceeds in two steps. We first compute a linear combination of the weighted inputs to which we add a bias $b \in \mathbb{R}$, then we apply an activation function $\sigma$. The output $y$ of the neuron is:
+\begin{equation*}
+    y = \sigma\!\left(\sum_{i=1}^{n} w_i x_i + b\right) = \sigma(\mathbf{w}^\top \mathbf{x} + b)
+\end{equation*}
+where $\mathbf{w} = (w_1, \ldots, w_n)^\top \in \mathbb{R}^n$ is the weight vector.
+
+\subsection*{Activation functions}
+
+The activation function allows the neuron to produce a non-linear output. Without it, the neuron would reduce to a simple linear combination of its inputs, unable to model complex relationships \cite{Goodfellow16}. Several activation functions are commonly used.
+\begin{itemize}
+\item The \emph{sigmoid function} $\sigma : \mathbb{R} \to \,]0,1[$ is defined by:
+\begin{equation*}
+    \sigma(z) = \frac{1}{1 + e^{-z}}
+\end{equation*}
+
+It compresses every real value into the interval $]0,1[$, which makes it interpretable as a probability. However, it suffers from the \emph{vanishing gradient} problem \cite{Goodfellow16}. For very large or very small values of $z$, its derivative tends to zero and learning slows down.
+\item The \emph{hyperbolic tangent} $\tanh : \mathbb{R} \to \,]-1,1[$, defined by:
+\begin{equation*}
+    \tanh(z) = \frac{e^z - e^{-z}}{e^z + e^{-z}}
+\end{equation*}
+is centred at zero, which speeds up convergence, but suffers from the same problem \cite{Goodfellow16}.
+\item The \emph{ReLU} (\emph{Rectified Linear Unit}) function, today the most widely used in deep architectures, is defined by:
+\begin{equation*}
+    \mathrm{ReLU}(z) = \max(0, z)
+\end{equation*}
+Its simplicity and the fact that its derivative equals $1$ for $z > 0$ considerably alleviate the vanishing gradient problem. On the downside, neurons for which $z \leq 0$ have a zero derivative and stop contributing to learning, a phenomenon known as \emph{dying ReLU}. \\
+Figure~\ref{fig:activation} illustrates the behaviour of these three functions.
+
+\end{itemize}
+\begin{figure}[H]
+\centering
+\begin{minipage}[t]{0.32\linewidth}
+\begin{tikzpicture}
+\begin{axis}[
+  width=\linewidth, height=3.5cm,
+  title={Sigmoid},
+  xlabel={$z$},
+  xmin=-5, xmax=5, ymin=-0.1, ymax=1.1,
+  ytick={0, 0.5, 1},
+  samples=100,
+  axis lines=center,
+  tick label style={font=\scriptsize},
+  title style={font=\small},
+  xlabel style={font=\scriptsize},
+]
+\addplot[thick, blue] {1/(1+exp(-x))};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.32\linewidth}
+\begin{tikzpicture}
+\begin{axis}[
+  width=\linewidth, height=3.5cm,
+  title={Hyperbolic tangent},
+  xlabel={$z$},
+  xmin=-4, xmax=4, ymin=-1.2, ymax=1.2,
+  ytick={-1, 0, 1},
+  samples=100,
+  axis lines=center,
+  tick label style={font=\scriptsize},
+  title style={font=\small},
+  xlabel style={font=\scriptsize},
+]
+\addplot[thick, blue] {tanh(x)};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.32\linewidth}
+\begin{tikzpicture}
+\begin{axis}[
+  width=\linewidth, height=3.5cm,
+  title={ReLU},
+  xlabel={$z$},
+  xmin=-3, xmax=3, ymin=-0.5, ymax=3,
+  ytick={0, 1, 2},
+  samples=100,
+  axis lines=center,
+  tick label style={font=\scriptsize},
+  title style={font=\small},
+  xlabel style={font=\scriptsize},
+]
+\addplot[thick, blue] {max(0,x)};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\caption{Graphs of the three activation functions presented.}
+\label{fig:activation}
+\end{figure}
+
+\subsection*{The perceptron and its learning rule}
+
+The \emph{perceptron}, introduced by Rosenblatt \cite{Rosenblatt58}, is the simplest model. It is a single formal neuron whose activation function is the Heaviside step function:
+\begin{equation*}
+    \sigma(z) = \begin{cases} 1 & \text{if } z \geq 0 \\ 0 & \text{otherwise} \end{cases}
+\end{equation*}
+Given a training set $\{(\mathbf{x}^{(k)}, y^{(k)})\}_{k=1}^{m}$, where $\mathbf{x}^{(k)} \in \mathbb{R}^n$ is an input vector and $y^{(k)} \in \{0,1\}$ is the associated label, the perceptron adjusts its weights according to the following rule:
+\begin{equation*}
+    \mathbf{w} \leftarrow \mathbf{w} + \eta\,(y^{(k)} - \hat{y}^{(k)})\,\mathbf{x}^{(k)}
+\end{equation*}
+where $\eta > 0$ is the \emph{learning rate} and $\hat{y}^{(k)}$ is the predicted output. This rule guarantees convergence when the data are linearly separable, as established by the perceptron convergence theorem \cite{Rosenblatt58}.
+
+\subsection*{The XOR limit}
+
+The perceptron can only correctly classify \emph{linearly separable} data, i.e., data that can be separated by a hyperplane in $\mathbb{R}^n$. The \emph{exclusive or} (XOR) problem perfectly illustrates this limit. The XOR function is defined on $\{0,1\}^2$ by Table~\ref{tab:xor}.
+\begin{table}[h]
+    \centering
+    \caption{Truth table of XOR.}
+    \label{tab:xor}
+    \begin{tabular}{cc|c}
+        $x_1$ & $x_2$ & $x_1 \oplus x_2$ \\
+        \hline
+        0 & 0 & 0 \\
+        0 & 1 & 1 \\
+        1 & 0 & 1 \\
+        1 & 1 & 0 \\
+    \end{tabular}
+\end{table}
+
+\textbf{Proposition.} \textit{There is no two-input perceptron with Heaviside activation function that computes the exclusive or.}
+
+We are geometrically convinced that no line can separate the class-0 points from the class-1 points in the plane $(x_1, x_2)$, as illustrated in Figure~\ref{fig:xor}. We now prove this by a formal argument.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \begin{axis}[
+    width=5.5cm, height=5.5cm,
+    xmin=-0.4, xmax=1.5, ymin=-0.4, ymax=1.5,
+    xlabel={$x_1$}, ylabel={$x_2$},
+    xtick={0,1}, ytick={0,1},
+    xticklabels={$0$,$1$}, yticklabels={$0$,$1$},
+    axis lines=center,
+    axis line style={->},
+    tick align=outside,
+    clip=false,
+  ]
+    \addplot[only marks, mark=o, mark size=5pt, line width=1.2pt]
+      coordinates {(0,0)(1,1)};
+    \addplot[only marks, mark=*, mark size=5pt]
+      coordinates {(1,0)(0,1)};
+    \node[font=\scriptsize, above right] at (axis cs:1,1)   {$y = 0$};
+    \node[font=\scriptsize, below left]  at (axis cs:0,0)   {$y = 0$};
+    \node[font=\scriptsize, below right] at (axis cs:1,0)   {$y = 1$};
+    \node[font=\scriptsize, above left]  at (axis cs:0,1)   {$y = 1$};
+  \end{axis}
+\end{tikzpicture}
+\caption{The four XOR points: no line can separate the open circles ($y=0$) from the filled circles ($y=1$).}
+\label{fig:xor}
+\end{figure}
+
+\textit{Proof.} We argue by contradiction, assuming such a perceptron exists. We seek a contradiction. Let $a, b, c \in \mathbb{R}$ be its coefficients, so the output is $H(ax_1 + bx_2 + c)$ where $H$ is the Heaviside function. The perceptron outputs~$1$ if and only if $ax_1 + bx_2 + c \geq 0$.
+\begin{itemize}
+  \item For $(x_1,x_2)=(1,0)$ (XOR output~$=1$), we must have $a(1)+b(0)+c \geq 0$, so
+  \begin{equation}
+    a + c \geq 0. \label{eq:xor1}
+  \end{equation}
+  \item For $(x_1,x_2)=(0,1)$ (XOR output~$=1$), we must have $a(0)+b(1)+c \geq 0$, which gives
+  \begin{equation}
+    b + c \geq 0. \label{eq:xor2}
+  \end{equation}
+  \item For $(x_1,x_2)=(0,0)$ (XOR output~$=0$), we must have $a(0)+b(0)+c < 0$, which gives
+  \begin{equation}
+    c < 0. \label{eq:xor3}
+  \end{equation}
+  \item For $(x_1,x_2)=(1,1)$ (XOR output~$=0$), we must have $a(1)+b(1)+c < 0$, which gives
+  \begin{equation}
+    a + b + c < 0. \label{eq:xor4}
+  \end{equation}
+\end{itemize}
+Adding \eqref{eq:xor1} and \eqref{eq:xor2}, we get $a+b+2c \geq 0$. But by \eqref{eq:xor3}, $c < 0$, so $-c > 0$. Adding this strict inequality to the previous one, we get $a+b+c > 0$, which contradicts \eqref{eq:xor4}. Therefore no such real numbers $a, b, c$ exist, which completes the proof, following Bodin and Recher \cite{Exo7deepmath}.
+
+This impossibility shows that a single neuron is not sufficient for non-linearly separable problems. To go further, we need to stack several layers of neurons. This is precisely the idea behind multilayer neural networks, presented in the next section.
+
+
+\section{Multilayer networks and forward propagation}
+
+A \emph{multilayer neural network} (or \emph{MLP}, for \emph{Multi-Layer Perceptron}) generalises the perceptron by organising neurons into several successive layers. In this section, we describe the architecture of these networks, formalise the computation of their output, and recall the central theoretical result that justifies their expressive power.
+
+\subsection*{Architecture}
+
+An MLP is made up of three types of layers. The \emph{input layer} receives the data vector $\mathbf{x} \in \mathbb{R}^n$. One or more \emph{hidden layers} successively transform this representation. Finally, the \emph{output layer} produces the final prediction. We denote by $L$ the total number of layers (not counting the input layer), and by $n_l$ the number of neurons in layer $l$, for $l = 1, \ldots, L$.
+
+Figure~\ref{fig:mlp} illustrates the architecture of an MLP with two hidden layers, where each neuron in one layer is connected to all the neurons in the next layer.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  neuron/.style={circle, draw, minimum size=0.7cm, inner sep=0pt},
+  layer label/.style={font=\small\itshape},
+  >=stealth
+]
+  \foreach \i in {1,2,3} {
+    \node[neuron, fill=blue!15] (I\i) at (0, {-(\i-2)*1.2}) {};
+  }
+  \foreach \i in {1,2,3,4} {
+    \node[neuron, fill=gray!20] (H1\i) at (2.5, {-(\i-2.5)*1.2}) {};
+  }
+  \foreach \i in {1,2,3,4} {
+    \node[neuron, fill=gray!20] (H2\i) at (5, {-(\i-2.5)*1.2}) {};
+  }
+  \foreach \i in {1,2} {
+    \node[neuron, fill=green!15] (O\i) at (7.5, {-(\i-1.5)*1.2}) {};
+  }
+  \foreach \i in {1,2,3} {
+    \foreach \j in {1,2,3,4} {
+      \draw[->, gray!60, thin] (I\i) -- (H1\j);
+    }
+  }
+  \foreach \i in {1,2,3,4} {
+    \foreach \j in {1,2,3,4} {
+      \draw[->, gray!60, thin] (H1\i) -- (H2\j);
+    }
+  }
+  \foreach \i in {1,2,3,4} {
+    \foreach \j in {1,2} {
+      \draw[->, gray!60, thin] (H2\i) -- (O\j);
+    }
+  }
+  \node[layer label] at (0, -2.4) {Input};
+  \node[layer label] at (2.5, -3.0) {Layer 1};
+  \node[layer label] at (5, -3.0) {Layer 2};
+  \node[layer label] at (7.5, -2.4) {Output};
+  \node[font=\scriptsize] at (0, 2.0) {$\mathbf{a}^{(0)}$};
+  \node[font=\scriptsize] at (2.5, 2.6) {$\mathbf{a}^{(1)}$};
+  \node[font=\scriptsize] at (5, 2.6) {$\mathbf{a}^{(2)}$};
+  \node[font=\scriptsize] at (7.5, 2.0) {$\mathbf{a}^{(3)}$};
+\end{tikzpicture}
+\caption{Architecture of an MLP with two hidden layers ($n_0=3$, $n_1=n_2=4$, $n_3=2$). Each neuron is connected to all the neurons in the next layer.}
+\label{fig:mlp}
+\end{figure}
+
+\subsection*{Matrix notation}
+
+For layer $l$, we denote $W^{(l)} \in \mathbb{R}^{n_l \times n_{l-1}}$ the weight matrix, $\mathbf{b}^{(l)} \in \mathbb{R}^{n_l}$ the bias vector, $\sigma$ the activation function applied component-wise, $\mathbf{z}^{(l)}$ the \emph{pre-activation} and $\mathbf{a}^{(l)}$ the \emph{activation} of layer $l$. The computation breaks down into two steps:
+\begin{align}
+  \mathbf{z}^{(l)} &= W^{(l)} \mathbf{a}^{(l-1)} + \mathbf{b}^{(l)}, \label{eq:preactivation} \\
+  \mathbf{a}^{(l)} &= \sigma\!\left(\mathbf{z}^{(l)}\right), \label{eq:activation}
+\end{align}
+with $\mathbf{a}^{(0)} = \mathbf{x}$ for the input layer. The network output is $\mathbf{a}^{(L)}$.
+
+\subsection*{Forward propagation}
+
+\emph{Forward propagation} (or \emph{forward pass}) consists of sequentially computing equations~(\ref{eq:preactivation}) and~(\ref{eq:activation}) for $l = 1, 2, \ldots, L$, starting from the input $\mathbf{a}^{(0)} = \mathbf{x}$ and moving towards the output layer. At each layer $l$, each neuron receives all the activations from the previous layer, computes their affine linear combination, and then applies the activation function $\sigma$. The final result $\mathbf{a}^{(L)}$ is the network's prediction for input $\mathbf{x}$.
+
+\subsection*{Universal approximation theorem}
+
+The power of MLPs rests on a fundamental theoretical result. Cybenko \cite{Cybenko89} and Hornik \cite{Hornik91} independently established, in the late 1980s, the following result \cite{Exo7deepmath}.
+
+\textbf{Theorem} (Universal approximation)\textbf{.} \textit{Every continuous function $f : [a,b]^n \to \mathbb{R}$ can be approximated to any desired accuracy by a function $F : [a,b]^n \to \mathbb{R}$ realised by a neural network with a single hidden layer.}
+
+To clarify what ``approximated to any desired accuracy'' means: for every $\varepsilon > 0$, there exists a network $F$ such that:
+\begin{equation*}
+  \forall\, \mathbf{x} \in [a,b]^n, \quad |f(\mathbf{x}) - F(\mathbf{x})| < \varepsilon.
+\end{equation*}
+This is the \emph{uniform approximation} of functions. Several remarks are in order. The assumptions are essential: $f$ must be continuous and defined on a compact set $[a,b]^n$. If either of these conditions were missing, the statement would be false. Cybenko \cite{Cybenko89} shows in particular that any function with a discontinuity resists uniform approximation by a finite number of neurons, regardless of how large the network is. Moreover, this theorem establishes the existence of such a network without indicating how to construct its weights. This is precisely the subject of the next section.
+
+
+\section{Backpropagation and gradient descent}
+
+Forward propagation allows us to compute the output of a network for a given input, but says nothing about how to adjust the weights so that this output is correct. \emph{Gradient backpropagation}, proposed by Rumelhart et al.\ \cite{Rumelhart86}, is precisely gradient descent applied to neural networks. It relies on three ingredients. A cost function quantifies the discrepancy between prediction and target. Gradient descent minimises this function with respect to all the weights. The chain rule makes this computation efficient layer by layer.
+
+\subsection*{Cost function}
+
+To measure the quality of the network's predictions, we need a function that assigns a scalar score to each weight configuration $(W, \mathbf{b})$. This is the \emph{cost function} $\mathcal{L}(W, \mathbf{b})$. It should be zero when predictions are perfect, and larger the greater the errors. We denote by $\{(\mathbf{x}^{(i)}, \mathbf{y}^{(i)})\}_{i=1}^{N}$ the training set, where $\mathbf{x}^{(i)} \in \mathbb{R}^{n_0}$ is the input vector and $\mathbf{y}^{(i)} \in \mathbb{R}^{n_L}$ is the expected output for the $i$-th example. The output produced by the network for this example is $\mathbf{a}^{(L)}(\mathbf{x}^{(i)})$, that is, the activation of the output layer $L$ obtained by forward propagation.
+
+For each example $i$, we quantify the gap between prediction and target by a \emph{local error}, defined as the square of the Euclidean norm of the difference:
+\begin{equation*}
+  \mathcal{L}_i(W, \mathbf{b}) = \left\| \mathbf{a}^{(L)}(\mathbf{x}^{(i)}) - \mathbf{y}^{(i)} \right\|^2
+  = \sum_{k=1}^{n_L} \left( a_k^{(L)}(\mathbf{x}^{(i)}) - y_k^{(i)} \right)^2.
+\end{equation*}
+The global \emph{cost function}, denoted $\mathcal{L}(W, \mathbf{b})$, is the average of these local errors over all $N$ training examples:
+\begin{equation}
+  \mathcal{L}(W, \mathbf{b}) = \frac{1}{N} \sum_{i=1}^{N} \mathcal{L}_i(W, \mathbf{b})
+  = \frac{1}{N} \sum_{i=1}^{N} \left\| \mathbf{a}^{(L)}(\mathbf{x}^{(i)}) - \mathbf{y}^{(i)} \right\|^2.
+  \label{eq:cout}
+\end{equation}
+This formula, known as the \emph{mean squared error} (MSE), always satisfies $\mathcal{L} \geq 0$, and $\mathcal{L} = 0$ if and only if the prediction is perfect for all data \cite{Exo7deepmath}. For classification problems, Goodfellow et al.\ \cite{Goodfellow16} recommend \emph{cross-entropy}, which penalises incorrect predictions more heavily. In all cases, the goal of learning is to find the weights $(W, \mathbf{b})$ that minimise $\mathcal{L}$.
+
+\subsection*{The gradient of the cost function}
+
+To minimise $\mathcal{L}$, we need to know, at each point in the weight space, the direction in which $\mathcal{L}$ decreases the most. This information is given by the \emph{gradient}. Given the set of weights $\mathbf{w} = (w_1, \ldots, w_p)$, the gradient of $\mathcal{L}$ is the vector of partial derivatives:
+\begin{equation*}
+  \nabla_\mathbf{w} \mathcal{L} = \left(\frac{\partial \mathcal{L}}{\partial w_1}, \ldots, \frac{\partial \mathcal{L}}{\partial w_p}\right).
+\end{equation*}
+It generalises the notion of derivative to functions of several variables. In dimension 1 (a single weight $w$), it reduces to the slope of the curve $\mathcal{L}(w)$: if $\frac{d\mathcal{L}}{dw} > 0$, the function is increasing at $w$; if $\frac{d\mathcal{L}}{dw} < 0$, it is decreasing. In dimension 2 (two weights $w_1, w_2$), the gradient is a vector in the plane that points perpendicularly to the level curves in the direction of steepest ascent. Near a minimum, the gradient tends to zero, which provides the natural stopping criterion for the algorithm \cite{Exo7deepmath}. Figure~\ref{fig:gradient} illustrates both situations.
+
+\begin{figure}[h]
+\centering
+\begin{minipage}[c]{0.50\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  view={-45}{32},
+  width=\linewidth, height=6.8cm,
+  xlabel={$w_1$}, ylabel={$w_2$}, zlabel={$\mathcal{L}$},
+  xmin=-2.1, xmax=2.1, ymin=-1.5, ymax=1.5, zmin=0, zmax=5.2,
+  xlabel style={font=\scriptsize, sloped like x axis},
+  ylabel style={font=\scriptsize, sloped like y axis},
+  zlabel style={font=\scriptsize},
+  tick label style={font=\tiny},
+  xtick={-2,0,2}, ytick={-1,0,1}, ztick={0,2,4},
+  title={(a) Surface $\mathcal{L}(w_1,w_2)=w_1^2+2w_2^2$},
+  title style={font=\small},
+  colormap={bluewhite}{color(0)=(white) color(1)=(blue!80)},
+]
+\addplot3[surf, shader=interp, opacity=0.72,
+  domain=-2:2, domain y=-1.4:1.4, samples=30, samples y=24]
+  {x^2 + 2*y^2};
+\addplot3[only marks, mark=*, mark size=2.5pt, black] coordinates {(0,0,0)};
+\node[font=\tiny, above right] at (axis cs:0,0,0.20) {$\mathbf{w}^*$};
+\addplot3[only marks, mark=*, mark size=4pt, red] coordinates {(1.5, 0.8, 3.53)};
+\node[red, font=\scriptsize, above] at (axis cs:1.5, 0.8, 3.85) {$\mathbf{w}_k$};
+\addplot3[only marks, mark=*, mark size=3pt, green!60!black] coordinates {(0.96, 0.224, 1.02)};
+\node[green!60!black, font=\scriptsize, right] at (axis cs:0.96, 0.224, 1.45) {$\mathbf{w}_{k+1}$};
+\addplot3[->, very thick, green!60!black, mark=none, smooth] coordinates {
+  (1.500, 0.800, 3.530)
+  (1.446, 0.742, 3.192)
+  (1.392, 0.685, 2.876)
+  (1.338, 0.627, 2.577)
+  (1.284, 0.570, 2.298)
+  (1.230, 0.512, 2.037)
+  (1.176, 0.454, 1.795)
+  (1.122, 0.397, 1.574)
+  (1.068, 0.339, 1.370)
+  (1.014, 0.282, 1.187)
+  (0.960, 0.224, 1.022)
+};
+\node[green!60!black, font=\scriptsize] at (axis cs:1.05, 0.62, 2.50) {$-\eta\nabla\!\mathcal{L}$};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\hfill
+\begin{minipage}[c]{0.46\linewidth}
+\centering
+\begin{tikzpicture}[scale=0.86]
+\draw[->, gray, thin] (-2.4,0) -- (2.55,0) node[right, font=\small] {$w_1$};
+\draw[->, gray, thin] (0,-1.55) -- (0,1.95) node[above, font=\small] {$w_2$};
+\draw[blue!20, thick] (0,0) ellipse (0.50 and 0.354);
+\draw[blue!33, thick] (0,0) ellipse (0.90 and 0.636);
+\draw[blue!46, thick] (0,0) ellipse (1.30 and 0.919);
+\draw[blue!60, thick] (0,0) ellipse (1.70 and 1.202);
+\draw[blue!74, thick] (0,0) ellipse (2.10 and 1.485);
+\fill[black] (0,0) circle (2.2pt);
+\node[font=\scriptsize, below left] at (-0.02, -0.04) {$\mathbf{w}^*$};
+\fill[red] (1.5, 0.8) circle (2.8pt);
+\node[red, font=\scriptsize, above] at (1.5, 0.82) {$\mathbf{w}_k$};
+\draw[->, thick, orange] (1.5, 0.8) -- (2.07, 1.408);
+\node[orange, font=\scriptsize, right] at (2.08, 1.41) {$\nabla\!\mathcal{L}$};
+\draw[->, thick, green!60!black, dashed] (1.5, 0.8) -- (0.96, 0.224);
+\fill[green!60!black] (0.96, 0.224) circle (2.2pt);
+\node[green!60!black, font=\scriptsize, below] at (0.96, 0.20) {$\mathbf{w}_{k+1}$};
+\node[green!60!black, font=\scriptsize, left] at (1.22, 0.51) {$-\eta\nabla\!\mathcal{L}$};
+\node[font=\small] at (0, -1.80) {(b) Level curves};
+\end{tikzpicture}
+\end{minipage}
+\caption{Illustration of gradient descent for $\mathcal{L}(w_1,w_2)=w_1^2+2w_2^2$. (a)~3D surface view: the function forms a bowl; the step $-\eta\nabla\mathcal{L}$ (green arrow) moves $\mathbf{w}_k$ towards the bottom $\mathbf{w}^*$. (b)~Top view (level curves): the gradient (orange) points perpendicularly to the ellipses in the direction of steepest ascent; its opposite brings us back towards the minimum.}
+\label{fig:gradient}
+\end{figure}
+
+\subsection*{Gradient descent}
+
+The intuition behind gradient descent is that of a water droplet on a hill that follows the slope and stops in a hollow \cite{Exo7deepmath}. To formalise this, we represent the set of all network weights, that is, all matrices $W^{(l)}$ and biases $\mathbf{b}^{(l)}$ stacked together, as a single vector $\mathbf{w}_k$, where $k = 0, 1, 2, \ldots$ is an \emph{iteration counter} with no connection to layer indices. We start from an initial point $\mathbf{w}_0$ drawn at random, then iterate the update:
+\begin{equation}
+  \mathbf{w}_{k+1} = \mathbf{w}_k - \eta\, \nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w}_k),
+  \label{eq:gdescent}
+\end{equation}
+where $\eta > 0$ is the \emph{learning rate}. The minus sign reflects the move in the direction of steepest \emph{decrease} of $\mathcal{L}$, since the gradient points uphill and its opposite points downhill. If $\eta$ is too large, the algorithm oscillates around the minimum without converging; if it is too small, convergence becomes very slow \cite{Exo7deepmath}.
+
+\subsection*{Backpropagation}
+
+To apply rule~(\ref{eq:gdescent}), we need to concretely compute $\nabla_{\mathbf{w}} \mathcal{L}$, that is, the gradients of $\mathcal{L}$ with respect to the weights of \emph{each} layer. \emph{Backpropagation} \cite{Rumelhart86} achieves this by applying the chain rule layer by layer, moving from the output back towards the input. We define for each layer $l$ the \emph{backpropagated error} vector:
+\begin{equation}
+  \boldsymbol{\delta}^{(l)} = \nabla_{\mathbf{z}^{(l)}} \mathcal{L},
+  \label{eq:delta}
+\end{equation}
+which measures the sensitivity of $\mathcal{L}$ to the pre-activations of layer $l$. At the output layer, the chain rule applied to the MSE gives directly:
+\begin{equation*}
+  \boldsymbol{\delta}^{(L)} = 2\bigl(\mathbf{a}^{(L)} - \mathbf{y}\bigr) \odot \sigma'\!\left(\mathbf{z}^{(L)}\right),
+\end{equation*}
+where $\odot$ denotes the \emph{Hadamard product}, that is, the element-wise product defined by $(\mathbf{u} \odot \mathbf{v})_j = u_j v_j$. This product arises naturally because the chain rule combines two vectors --- the gradient of $\mathcal{L}$ with respect to the activations and the derivative of the activation with respect to the pre-activations --- which cannot be added or multiplied as matrices. We then move back through the previous layers using the recurrence relation:
+\begin{equation}
+  \boldsymbol{\delta}^{(l)} = \left( \left(W^{(l+1)}\right)^\top \boldsymbol{\delta}^{(l+1)} \right) \odot \sigma'\!\left(\mathbf{z}^{(l)}\right),
+  \label{eq:backprop}
+\end{equation}
+which expresses that the error at layer $l$ is obtained by backpropagating the error from layer $l+1$ via the weights $W^{(l+1)}$, then modulating it neuron by neuron by the slope of the local activation \cite{Goodfellow16}.
+
+\subsection*{Weight update}
+
+Once the $\boldsymbol{\delta}^{(l)}$ have been computed for all layers ($l = L, L-1, \ldots, 1$), the chain rule provides the layer-by-layer gradients:
+\begin{align}
+  \nabla_{W^{(l)}} \mathcal{L} &= \boldsymbol{\delta}^{(l)} \left(\mathbf{a}^{(l-1)}\right)^\top, \\
+  \nabla_{\mathbf{b}^{(l)}} \mathcal{L} &= \boldsymbol{\delta}^{(l)}.
+\end{align}
+The abstract rule~(\ref{eq:gdescent}) then translates, for each layer $l$, into the updates:
+\begin{equation}
+  W^{(l)} \leftarrow W^{(l)} - \eta\, \boldsymbol{\delta}^{(l)} \left(\mathbf{a}^{(l-1)}\right)^\top, \qquad
+  \mathbf{b}^{(l)} \leftarrow \mathbf{b}^{(l)} - \eta\, \boldsymbol{\delta}^{(l)}.
+  \label{eq:update}
+\end{equation}
+The complete algorithm therefore alternates a forward pass that computes all $\mathbf{z}^{(l)}$ and $\mathbf{a}^{(l)}$, a backpropagation that computes the $\boldsymbol{\delta}^{(l)}$ from $l = L$ down to $l = 1$, and then a simultaneous update of all weights and biases in the network.
+
+\subsection*{Variants of gradient descent}
+
+The cost function~(\ref{eq:cout}) is a sum of $N$ local errors $\mathcal{L}_i$. \emph{Batch} gradient descent computes the exact gradient $\nabla\mathcal{L} = \frac{1}{N}\sum_i \nabla\mathcal{L}_i$ using all the data at each iteration, which becomes too costly for large $N$. \emph{Stochastic gradient descent} (SGD) works around this by approximating the gradient with that of a single local error $\nabla\mathcal{L}_i$ at each iteration, which greatly reduces the computational cost but introduces noise \cite{Exo7deepmath}. The \emph{mini-batch} variant strikes a balance by dividing the data into batches of size $K$ and performing one update per batch. A full pass over the entire dataset is called an \emph{epoch}, and several epochs are generally needed to converge. The \emph{Adam} optimiser, proposed by Kingma and Ba \cite{Kingma14}, goes further by adapting the learning rate separately for each weight, which speeds up convergence and reduces oscillations.
+
+These algorithmic advances do not, however, guarantee a trouble-free training process: several practical problems arise in practice, which we examine in the next section.
+
+
+\section{Practical problems and solutions}
+
+Theory guarantees that a good network exists, but training in practice raises several difficulties. We present here the most common problems and the solutions generally used.
+
+\subsection*{Overfitting and regularisation}
+
+\emph{Overfitting} occurs when the network fits the training data too closely, at the expense of its ability to generalise to new data. It manifests as a growing gap between the error on the training data and the error on a validation set \cite{Goodfellow16}.
+
+\emph{$L_2$ regularisation} (or \emph{weight decay}) penalises large-amplitude weights by adding the term $\frac{\lambda}{2} \|W\|^2$ to the cost function~(\ref{eq:cout}), which constrains the network to prefer simpler solutions \cite{Goodfellow16}.
+
+\emph{Dropout}, introduced by Srivastava et al.\ \cite{Srivastava14}, consists of randomly deactivating a fraction $p$ of neurons at each training iteration. This technique forces the network to learn redundant representations, which improves its robustness.
+
+\subsection*{Weight initialisation}
+
+Weight initialisation has a strong influence on the convergence of training. Initialising to zero is ineffective because all neurons in the same layer compute the same gradient and evolve identically. \emph{Glorot} (or \emph{Xavier}) initialisation, proposed by Glorot and Bengio \cite{GlorotBengio10}, chooses the weights so as to preserve the variance of activations from one layer to the next, which stabilises training with symmetric activation functions. For networks using $\mathrm{ReLU}$, \emph{He} initialisation \cite{He15} adapts this principle by taking into account the fact that ReLU zeroes out half of the activations on average.
+
+\subsection*{Batch normalisation}
+
+\emph{Batch normalisation}, introduced by Ioffe and Szegedy \cite{BatchNorm15}, normalises the pre-activations $\mathbf{z}^{(l)}$ within each mini-batch at each training step, so that their distribution remains centred with unit variance. This operation reduces sensitivity to weight initialisation, allows the use of higher learning rates, and alleviates the vanishing gradient problem. It introduces two learnable parameters per layer, a scale and a bias, which allow it to restore the network's expressive capacity if needed.
+
+Mastered together, these techniques form the backbone of modern deep neural network training, from which we now draw the main conclusions.
+
+
+\section{Conclusion and perspectives}
+
+This paper has presented the mathematical foundations of multilayer neural networks, from the formal neuron to modern training methods. We have shown that the perceptron, although simple, fails on non-linearly separable problems. Stacking layers, formalised by the matrix notation of equations~(\ref{eq:preactivation}) and~(\ref{eq:activation}), overcomes this limitation and gives MLPs the universal approximation capacity established by Cybenko \cite{Cybenko89} and Hornik \cite{Hornik91}. The backpropagation algorithm, described by equations~(\ref{eq:backprop}) and~(\ref{eq:update}), allows these networks to be trained efficiently by gradient descent \cite{Rumelhart86}.
+
+MLPs do, however, have important limitations. They do not take into account the structure of the data. Each input is treated independently, with no notion of neighbourhood between the pixels of an image or the words in a sentence. These limitations motivated the development of new architectures. \emph{Convolutional neural networks} (CNNs) exploit the local structure of images through convolution operations. \emph{Recurrent networks} (RNNs) process sequences by maintaining a hidden state over time. \emph{Transformers}, based on the self-attention mechanism, are able to capture long-range dependencies in sequential data and today form the backbone of large language models. These advanced architectures rest on the same principles presented here: forward propagation, backpropagation, gradient descent.
+
+Neural networks also have a fragility that their good results do not always reveal. Moosavi-Dezfooli et al.\ \cite{MoosaviDezfooli17} show that there exist small perturbations, imperceptible to the human eye, that are enough to fool these networks on more than $85\%$ of natural images. These perturbations are the same regardless of the image, which shows that the fragility comes from the network itself and not from the data. This serves as a reminder that a network that achieves good test results is not necessarily reliable, and that understanding learning mechanisms remains an open question.
+
+
+{\small
+\bibliographystyle{unsrt}
+\bibliography{mlp-article-en}
+}
+
+\end{document}
